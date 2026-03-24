@@ -153,13 +153,13 @@ export function usePoseEngine(videoRef: React.RefObject<HTMLVideoElement | null>
       currentBase = currentBase * 0.95 + (Math.random() * 0.05);
       baseProbs.current.set(a.name, currentBase);
       
-      return { ...a, confidence: currentBase, rank: 0 };
+      return { actionName: a.name, category: a.category, confidence: currentBase, rank: 0 };
     });
 
     // Apply specific heuristics to boost certain actions
     
     const boost = (actionName: string, amount: number) => {
-      const idx = scores.findIndex(s => s.name === actionName);
+      const idx = scores.findIndex(s => s.actionName === actionName);
       if (idx !== -1) scores[idx].confidence += amount;
     };
 
