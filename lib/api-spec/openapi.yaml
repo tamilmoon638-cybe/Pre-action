@@ -1,15 +1,18 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Pre-Action Detection System API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: sessions
+    description: Detection session management
+  - name: predictions
+    description: Action prediction management
 paths:
   /healthz:
     get:
@@ -24,6 +27,117 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /sessions:
+    post:
+      operationId: createSession
+      tags: [sessions]
+      summary: Create a new detection session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSessionRequest"
+      responses:
+        "201":
+          description: Session created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+    get:
+      operationId: listSessions
+      tags: [sessions]
+      summary: List all sessions
+      responses:
+        "200":
+          description: List of sessions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Session"
+
+  /sessions/{sessionId}:
+    get:
+      operationId: getSession
+      tags: [sessions]
+      summary: Get a session by ID
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Session found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "404":
+          description: Session not found
+    delete:
+      operationId: deleteSession
+      tags: [sessions]
+      summary: Delete a session
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Session deleted
+
+  /sessions/{sessionId}/predictions:
+    post:
+      operationId: savePrediction
+      tags: [predictions]
+      summary: Save a prediction event to a session
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePredictionRequest"
+      responses:
+        "201":
+          description: Prediction saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Prediction"
+    get:
+      operationId: listPredictions
+      tags: [predictions]
+      summary: List all predictions for a session
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: List of predictions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Prediction"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +148,96 @@ components:
       required:
         - status
 
+    CreateSessionRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          description: Optional session name
+      required: []
+
+    Session:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        predictionCount:
+          type: integer
+      required:
+        - id
+        - createdAt
+        - predictionCount
+
+    CreatePredictionRequest:
+      type: object
+      properties:
+        actionName:
+          type: string
+        category:
+          type: string
+        confidence:
+          type: number
+          format: float
+        topPredictions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ActionPrediction"
+      required:
+        - actionName
+        - category
+        - confidence
+        - topPredictions
+
+    ActionPrediction:
+      type: object
+      properties:
+        actionName:
+          type: string
+        category:
+          type: string
+        confidence:
+          type: number
+          format: float
+        rank:
+          type: integer
+      required:
+        - actionName
+        - category
+        - confidence
+        - rank
+
+    Prediction:
+      type: object
+      properties:
+        id:
+          type: integer
+        sessionId:
+          type: integer
+        actionName:
+          type: string
+        category:
+          type: string
+        confidence:
+          type: number
+          format: float
+        topPredictions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ActionPrediction"
+        detectedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - sessionId
+        - actionName
+        - category
+        - confidence
+        - topPredictions
+        - detectedAt

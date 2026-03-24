@@ -1,0 +1,750 @@
+Pre-Action Detection System — Full Build Prompt (Live Camera)
+System Overview
+Build a real-time AI system that uses a live webcam feed to analyze human body language, micro-expressions, pose dynamics, and movement patterns to predict the next action a person will take, with >90% accuracy across 118 distinct action categories.
+
+PART 1: COMPLETE PRE-ACTION TAXONOMY (118 Actions)
+Category 1 — Locomotion & Movement (15 actions)
+Start walking, start running, start jogging, stop moving, turn left, turn right, turn around (180°), change direction, step forward, step backward, sidestep left/right, start climbing stairs, start descending stairs, start crawling, start sprinting.
+Category 2 — Posture Changes (12 actions)
+Stand up from sitting, sit down from standing, lie down, get up from lying, crouch down, kneel down, rise from kneeling, bend forward, lean back, lean left/right, arch back, slouch.
+Category 3 — Upper Body Actions (20 actions)
+Raise left hand, raise right hand, lower hand, wave hand, point at something, clap hands, cross arms, uncross arms, fold arms, stretch arms, reach forward, reach upward, reach sideways, grab object, release object, throw object, catch object, push object, pull object, lift object.
+Category 4 — Hand & Finger Actions (15 actions)
+Make fist, open hand, point index finger, thumbs up/down, pinch gesture, snap fingers, rub hands together, interlock fingers, touch face, touch head/hair, cover mouth, scratch, adjust glasses, hold phone, type/swipe.
+Category 5 — Lower Body Actions (10 actions)
+Kick, stamp foot, tap foot, shift weight, lift knee, extend leg, cross legs, uncross legs, squat, lunge.
+Category 6 — Head & Facial Actions (12 actions)
+Turn head left, turn head right, look up, look down, nod head, shake head, tilt head, look at specific person, look at specific object, blink rapidly, raise eyebrows, open mouth.
+Category 7 — Social & Interaction Actions (10 actions)
+Initiate handshake, hug, high-five, wave goodbye, approach person, back away from person, speak/start talking, listen/focus attention, avoid/collision avoidance, follow person.
+Category 8 — Sports & Exercise Actions (8 actions)
+Jump, hop, skip, swing arm (sports), prepare to hit (tennis/baseball), kick ball, throw ball, catch ball.
+Category 9 — Daily Activities (10 actions)
+Open door, close door, pick up item from floor, put down item, open drawer/cabinet, close drawer/cabinet, sit on chair/sofa, get off chair/sofa, drink from cup, eat food.
+Category 10 — Emergency & Safety Actions (6 actions)
+Fall detection (pre-fall), brace for impact, duck/cover, run away (flee), shield face, reach for support.
+
+PART 2: LIVE CAMERA INTEGRATION
+python# requirements.txt
+mediapipe==0.10.9
+opencv-python==4.9.0
+torch==2.2.0
+torchvision==0.17.0
+numpy==1.26.4
+fastapi==0.110.0
+uvicorn==0.27.0
+websockets==12.0
+redis==5.0.0
+Camera Capture Pipeline
+pythonimport cv2
+import mediapipe as mp
+import numpy as np
+import torch
+from collections import deque
+import time
+
+class LiveCameraPreActionDetector:
+    def __init__(self, camera_id=0, model_path='preaction_model.pth'):
+        # MediaPipe initialization
+        self.mp_pose = mp.solutions.pose
+        self.mp_hands = mp.solutions.hands
+        self.mp_face = mp.solutions.face_mesh
+        self.mp_draw = mp.solutions.drawing_utils
+
+        self.pose = self.mp_pose.Pose(
+            static_image_mode=False,
+            model_complexity=2,
+            smooth_landmarks=True,
+            enable_segmentation=True,
+            min_detection_confidence=0.7,
+            min_tracking_confidence=0.7
+        )
+        self.hands = self.mp_hands.Hands(
+            static_image_mode=False,
+            max_num_hands=2,
+            model_complexity=1,
+            min_detection_confidence=0.7,
+            min_tracking_confidence=0.7
+        )
+        self.face_mesh = self.mp_face.FaceMesh(
+            static_image_mode=False,
+            max_num_faces=1,
+            refine_landmarks=True,
+            min_detection_confidence=0.7,
+            min_tracking_confidence=0.7
+        )
+
+        # Camera setup
+        self.cap = cv2.VideoCapture(camera_id)
+        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+        self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+        self.cap.set(cv2.CAP_PROP_FPS, 30)
+
+        # Temporal buffer (30 frames = 1 second at 30 FPS)
+        self.pose_buffer = deque(maxlen=30)
+        self.hand_buffer = deque(maxlen=30)
+        self.face_buffer = deque(maxlen=30)
+        self.flow_buffer = deque(maxlen=30)
+
+        # Optical flow
+        self.prev_gray = None
+
+        # Load model
+        self.model = self.load_model(model_path)
+        self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+        self.model.to(self.device)
+        self.model.eval()
+
+        # Action taxonomy
+        self.action_labels = self.load_action_taxonomy()
+        self.prediction_history = deque(maxlen=5)
+
+    def load_action_taxonomy(self):
+        return {
+            0: {"name": "start_walking", "category": "locomotion", "id": 1},
+            1: {"name": "start_running", "category": "locomotion", "id": 2},
+            2: {"name": "start_jogging", "category": "locomotion", "id": 3},
+            3: {"name": "stop_moving", "category": "locomotion", "id": 4},
+            4: {"name": "turn_left", "category": "locomotion", "id": 5},
+            5: {"name": "turn_right", "category": "locomotion", "id": 6},
+            6: {"name": "turn_around", "category": "locomotion", "id": 7},
+            7: {"name": "change_direction", "category": "locomotion", "id": 8},
+            8: {"name": "step_forward", "category": "locomotion", "id": 9},
+            9: {"name": "step_backward", "category": "locomotion", "id": 10},
+            10: {"name": "sidestep", "category": "locomotion", "id": 11},
+            11: {"name": "climb_stairs", "category": "locomotion", "id": 12},
+            12: {"name": "descend_stairs", "category": "locomotion", "id": 13},
+            13: {"name": "start_crawling", "category": "locomotion", "id": 14},
+            14: {"name": "start_sprinting", "category": "locomotion", "id": 15},
+            15: {"name": "stand_up", "category": "posture", "id": 16},
+            16: {"name": "sit_down", "category": "posture", "id": 17},
+            17: {"name": "lie_down", "category": "posture", "id": 18},
+            18: {"name": "get_up_from_lying", "category": "posture", "id": 19},
+            19: {"name": "crouch_down", "category": "posture", "id": 20},
+            20: {"name": "kneel_down", "category": "posture", "id": 21},
+            21: {"name": "rise_from_kneeling", "category": "posture", "id": 22},
+            22: {"name": "bend_forward", "category": "posture", "id": 23},
+            23: {"name": "lean_back", "category": "posture", "id": 24},
+            24: {"name": "lean_sideways", "category": "posture", "id": 25},
+            25: {"name": "arch_back", "category": "posture", "id": 26},
+            26: {"name": "slouch", "category": "posture", "id": 27},
+            27: {"name": "raise_left_hand", "category": "upper_body", "id": 28},
+            28: {"name": "raise_right_hand", "category": "upper_body", "id": 29},
+            29: {"name": "lower_hand", "category": "upper_body", "id": 30},
+            30: {"name": "wave_hand", "category": "upper_body", "id": 31},
+            31: {"name": "point_at_object", "category": "upper_body", "id": 32},
+            32: {"name": "clap_hands", "category": "upper_body", "id": 33},
+            33: {"name": "cross_arms", "category": "upper_body", "id": 34},
+            34: {"name": "uncross_arms", "category": "upper_body", "id": 35},
+            35: {"name": "fold_arms", "category": "upper_body", "id": 36},
+            36: {"name": "stretch_arms", "category": "upper_body", "id": 37},
+            37: {"name": "reach_forward", "category": "upper_body", "id": 38},
+            38: {"name": "reach_upward", "category": "upper_body", "id": 39},
+            39: {"name": "reach_sideways", "category": "upper_body", "id": 40},
+            40: {"name": "grab_object", "category": "upper_body", "id": 41},
+            41: {"name": "release_object", "category": "upper_body", "id": 42},
+            42: {"name": "throw_object", "category": "upper_body", "id": 43},
+            43: {"name": "catch_object", "category": "upper_body", "id": 44},
+            44: {"name": "push_object", "category": "upper_body", "id": 45},
+            45: {"name": "pull_object", "category": "upper_body", "id": 46},
+            46: {"name": "lift_object", "category": "upper_body", "id": 47},
+            47: {"name": "make_fist", "category": "hand", "id": 48},
+            48: {"name": "open_hand", "category": "hand", "id": 49},
+            49: {"name": "point_index_finger", "category": "hand", "id": 50},
+            50: {"name": "thumbs_up_down", "category": "hand", "id": 51},
+            51: {"name": "pinch_gesture", "category": "hand", "id": 52},
+            52: {"name": "snap_fingers", "category": "hand", "id": 53},
+            53: {"name": "rub_hands", "category": "hand", "id": 54},
+            54: {"name": "interlock_fingers", "category": "hand", "id": 55},
+            55: {"name": "touch_face", "category": "hand", "id": 56},
+            56: {"name": "touch_head_hair", "category": "hand", "id": 57},
+            57: {"name": "cover_mouth", "category": "hand", "id": 58},
+            58: {"name": "scratch", "category": "hand", "id": 59},
+            59: {"name": "adjust_glasses", "category": "hand", "id": 60},
+            60: {"name": "hold_phone", "category": "hand", "id": 61},
+            61: {"name": "type_swipe", "category": "hand", "id": 62},
+            62: {"name": "kick", "category": "lower_body", "id": 63},
+            63: {"name": "stamp_foot", "category": "lower_body", "id": 64},
+            64: {"name": "tap_foot", "category": "lower_body", "id": 65},
+            65: {"name": "shift_weight", "category": "lower_body", "id": 66},
+            66: {"name": "lift_knee", "category": "lower_body", "id": 67},
+            67: {"name": "extend_leg", "category": "lower_body", "id": 68},
+            68: {"name": "cross_legs", "category": "lower_body", "id": 69},
+            69: {"name": "uncross_legs", "category": "lower_body", "id": 70},
+            70: {"name": "squat", "category": "lower_body", "id": 71},
+            71: {"name": "lunge", "category": "lower_body", "id": 72},
+            72: {"name": "turn_head_left", "category": "head", "id": 73},
+            73: {"name": "turn_head_right", "category": "head", "id": 74},
+            74: {"name": "look_up", "category": "head", "id": 75},
+            75: {"name": "look_down", "category": "head", "id": 76},
+            76: {"name": "nod_head", "category": "head", "id": 77},
+            77: {"name": "shake_head", "category": "head", "id": 78},
+            78: {"name": "tilt_head", "category": "head", "id": 79},
+            79: {"name": "look_at_person", "category": "head", "id": 80},
+            80: {"name": "look_at_object", "category": "head", "id": 81},
+            81: {"name": "blink_rapidly", "category": "head", "id": 82},
+            82: {"name": "raise_eyebrows", "category": "head", "id": 83},
+            83: {"name": "open_mouth", "category": "head", "id": 84},
+            84: {"name": "initiate_handshake", "category": "social", "id": 85},
+            85: {"name": "hug", "category": "social", "id": 86},
+            86: {"name": "high_five", "category": "social", "id": 87},
+            87: {"name": "wave_goodbye", "category": "social", "id": 88},
+            88: {"name": "approach_person", "category": "social", "id": 89},
+            89: {"name": "back_away", "category": "social", "id": 90},
+            90: {"name": "start_talking", "category": "social", "id": 91},
+            91: {"name": "listen_focus", "category": "social", "id": 92},
+            92: {"name": "avoid_collision", "category": "social", "id": 93},
+            93: {"name": "follow_person", "category": "social", "id": 94},
+            94: {"name": "jump", "category": "sports", "id": 95},
+            95: {"name": "hop", "category": "sports", "id": 96},
+            96: {"name": "skip", "category": "sports", "id": 97},
+            97: {"name": "swing_arm", "category": "sports", "id": 98},
+            98: {"name": "prepare_to_hit", "category": "sports", "id": 99},
+            99: {"name": "kick_ball", "category": "sports", "id": 100},
+            100: {"name": "throw_ball", "category": "sports", "id": 101},
+            101: {"name": "catch_ball", "category": "sports", "id": 102},
+            102: {"name": "open_door", "category": "daily", "id": 103},
+            103: {"name": "close_door", "category": "daily", "id": 104},
+            104: {"name": "pick_up_item", "category": "daily", "id": 105},
+            105: {"name": "put_down_item", "category": "daily", "id": 106},
+            106: {"name": "open_drawer", "category": "daily", "id": 107},
+            107: {"name": "close_drawer", "category": "daily", "id": 108},
+            108: {"name": "sit_on_furniture", "category": "daily", "id": 109},
+            109: {"name": "get_off_furniture", "category": "daily", "id": 110},
+            110: {"name": "drink_from_cup", "category": "daily", "id": 111},
+            111: {"name": "eat_food", "category": "daily", "id": 112},
+            112: {"name": "pre_fall_detection", "category": "emergency", "id": 113},
+            113: {"name": "brace_for_impact", "category": "emergency", "id": 114},
+            114: {"name": "duck_cover", "category": "emergency", "id": 115},
+            115: {"name": "run_away_flee", "category": "emergency", "id": 116},
+            116: {"name": "shield_face", "category": "emergency", "id": 117},
+            117: {"name": "reach_for_support", "category": "emergency", "id": 118},
+        }
+
+    def extract_pose_features(self, results_pose):
+        if not results_pose.pose_landmarks:
+            return np.zeros(33 * 4)
+        landmarks = results_pose.pose_landmarks.landmark
+        return np.array([[lm.x, lm.y, lm.z, lm.visibility] for lm in landmarks]).flatten()
+
+    def extract_hand_features(self, results_hands):
+        features = np.zeros(2 * 21 * 3)
+        if results_hands.multi_hand_landmarks:
+            for i, hand_lm in enumerate(results_hands.multi_hand_landmarks[:2]):
+                start = i * 21 * 3
+                features[start:start+63] = np.array([[lm.x, lm.y, lm.z] for lm in hand_lm.landmark]).flatten()
+        return features
+
+    def extract_face_features(self, results_face):
+        if not results_face.multi_face_landmarks:
+            return np.zeros(468 * 3)
+        face_lm = results_face.multi_face_landmarks[0].landmark
+        key_points = [33, 133, 362, 263, 1, 61, 291, 199, 94, 0, 17, 269]
+        return np.array([[face_lm[i].x, face_lm[i].y, face_lm[i].z] for i in key_points]).flatten()
+
+    def compute_optical_flow(self, frame_gray):
+        if self.prev_gray is None:
+            self.prev_gray = frame_gray
+            return np.zeros((frame_gray.shape[0], frame_gray.shape[1], 2))
+        flow = cv2.calcOpticalFlowFarneback(
+            self.prev_gray, frame_gray, None,
+            pyr_scale=0.5, levels=3, winsize=15,
+            iterations=3, poly_n=5, poly_sigma=1.2, flags=0
+        )
+        self.prev_gray = frame_gray.copy()
+        return flow
+
+    def compute_derived_features(self):
+        if len(self.pose_buffer) < 2:
+            return np.zeros(200)
+        poses = np.array(list(self.pose_buffer))
+        velocities = np.diff(poses, axis=0)
+        accelerations = np.diff(velocities, axis=0)
+        # Center of mass (hips average)
+        com = poses[:, [23*4, 24*4, 23*4+1, 24*4+1]].mean(axis=1)
+        com_velocity = np.diff(com, axis=0)
+        features = np.concatenate([
+            velocities[-1] if len(velocities) > 0 else np.zeros(poses.shape[1]),
+            accelerations[-1] if len(accelerations) > 0 else np.zeros(poses.shape[1]),
+            com_velocity[-1] if len(com_velocity) > 0 else np.zeros(com.shape[1]),
+        ])
+        return features[:200] if len(features) >= 200 else np.pad(features, (0, 200 - len(features)))
+
+    def build_feature_vector(self):
+        if len(self.pose_buffer) < 30:
+            return None
+        pose_seq = np.array(list(self.pose_buffer))
+        hand_seq = np.array(list(self.hand_buffer))
+        face_seq = np.array(list(self.face_buffer))
+        derived = self.compute_derived_features()
+        return {
+            'pose': torch.FloatTensor(pose_seq).unsqueeze(0).to(self.device),
+            'hands': torch.FloatTensor(hand_seq).unsqueeze(0).to(self.device),
+            'face': torch.FloatTensor(face_seq).unsqueeze(0).to(self.device),
+            'derived': torch.FloatTensor(derived).unsqueeze(0).to(self.device)
+        }
+
+    def predict(self, features):
+        with torch.no_grad():
+            output = self.model(features)
+            probs = torch.softmax(output['logits'], dim=-1)[0]
+            top5_probs, top5_indices = torch.topk(probs, 5)
+            lead_time = output['lead_time'][0].item()
+            uncertainty = output['uncertainty'][0].item()
+        return {
+            'primary': {
+                'action_idx': top5_indices[0].item(),
+                'action': self.action_labels[top5_indices[0].item()],
+                'probability': top5_probs[0].item(),
+                'lead_time': lead_time,
+                'uncertainty': uncertainty
+            },
+            'top5': [
+                {'action': self.action_labels[top5_indices[i].item()], 'probability': top5_probs[i].item()}
+                for i in range(5)
+            ]
+        }
+
+    def apply_temporal_smoothing(self, prediction):
+        self.prediction_history.append(prediction)
+        if len(self.prediction_history) < 3:
+            return prediction
+        action_votes = {}
+        for pred in self.prediction_history:
+            action = pred['primary']['action']['name']
+            prob = pred['primary']['probability']
+            if action not in action_votes:
+                action_votes[action] = 0
+            action_votes[action] += prob
+        best_action = max(action_votes, key=action_votes.get)
+        if best_action != prediction['primary']['action']['name']:
+            if action_votes[best_action] / len(self.prediction_history) < 0.6:
+                return prediction
+        return prediction
+
+    def overlay_prediction(self, frame, prediction, pose_results):
+        h, w = frame.shape[:2]
+        overlay = frame.copy()
+        # Draw skeleton
+        if pose_results.pose_landmarks:
+            self.mp_draw.draw_landmarks(
+                frame, pose_results.pose_landmarks,
+                self.mp_pose.POSE_CONNECTIONS,
+                landmark_drawing_spec=self.mp_draw.DrawingSpec(color=(0, 212, 255), thickness=2, circle_radius=3),
+                connection_drawing_spec=self.mp_draw.DrawingSpec(color=(0, 150, 200), thickness=2)
+            )
+        # Primary prediction box
+        action = prediction['primary']['action']['name']
+        prob = prediction['primary']['probability']
+        lead_t = prediction['primary']['lead_time']
+        cv2.rectangle(frame, (10, 10), (420, 130), (0, 0, 0), -1)
+        cv2.rectangle(frame, (10, 10), (420, 130), (0, 212, 255), 2)
+        cv2.putText(frame, f"NEXT ACTION: {action}", (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 212, 255), 2)
+        cv2.putText(frame, f"PROBABILITY: {prob:.1%}", (20, 65), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 136), 2)
+        cv2.putText(frame, f"LEAD TIME:   {lead_t:.2f}s", (20, 90), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 184, 0), 2)
+        cv2.putText(frame, f"CATEGORY:    {prediction['primary']['action']['category']}", (20, 115), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (180, 180, 200), 1)
+        # Top-5 sidebar
+        cv2.rectangle(frame, (w-250, 10), (w-10, 170), (0, 0, 0), -1)
+        cv2.rectangle(frame, (w-250, 10), (w-10, 170), (60, 60, 80), 1)
+        cv2.putText(frame, "TOP-5 PREDICTIONS", (w-245, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (150, 150, 180), 1)
+        for i, pred in enumerate(prediction['top5']):
+            y = 50 + i * 24
+            bar_len = int(pred['probability'] * 200)
+            color = (0, 212, 255) if i == 0 else (60, 100, 120)
+            cv2.rectangle(frame, (w-245, y), (w-245+bar_len, y+16), color, -1)
+            label = f"{pred['action']['name'][:18]} {pred['probability']:.1%}"
+            cv2.putText(frame, label, (w-243, y+12), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (255, 255, 255), 1)
+        # FPS / frame info
+        cv2.putText(frame, f"30 FPS | LIVE", (w-140, h-15), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 212, 255), 1)
+        return frame
+
+    def run(self):
+        print("Starting Pre-Action Detection System...")
+        print("Press 'q' to quit, 's' to save frame, 'r' to reset buffer")
+        frame_count = 0
+        fps_timer = time.time()
+        while True:
+            ret, frame = self.cap.read()
+            if not ret:
+                print("Camera feed lost.")
+                break
+            frame_count += 1
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            # Run all detectors
+            pose_results = self.pose.process(rgb)
+            hand_results = self.hands.process(rgb)
+            face_results = self.face_mesh.process(rgb)
+            flow = self.compute_optical_flow(gray)
+            # Buffer features
+            self.pose_buffer.append(self.extract_pose_features(pose_results))
+            self.hand_buffer.append(self.extract_hand_features(hand_results))
+            self.face_buffer.append(self.extract_face_features(face_results))
+            self.flow_buffer.append(flow.flatten()[:512])
+            # Predict every 5 frames
+            display_frame = frame.copy()
+            if frame_count % 5 == 0 and len(self.pose_buffer) == 30:
+                features = self.build_feature_vector()
+                if features:
+                    prediction = self.predict(features)
+                    prediction = self.apply_temporal_smoothing(prediction)
+                    display_frame = self.overlay_prediction(display_frame, prediction, pose_results)
+            cv2.imshow('Pre-Action Detection System', display_frame)
+            key = cv2.waitKey(1) & 0xFF
+            if key == ord('q'):
+                break
+            elif key == ord('s'):
+                cv2.imwrite(f'frame_{frame_count}.jpg', display_frame)
+            elif key == ord('r'):
+                self.pose_buffer.clear()
+                self.hand_buffer.clear()
+        self.cap.release()
+        cv2.destroyAllWindows()
+
+if __name__ == '__main__':
+    detector = LiveCameraPreActionDetector(camera_id=0)
+    detector.run()
+
+PART 3: MODEL ARCHITECTURE
+pythonimport torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+class PreActionTransformer(nn.Module):
+    def __init__(self, num_actions=118):
+        super().__init__()
+        # Stream 1: Body pose (33 landmarks × 4 values × 30 frames)
+        self.pose_encoder = nn.Sequential(
+            nn.Linear(33 * 4, 128),
+            nn.LayerNorm(128),
+            nn.GELU()
+        )
+        # Stream 2: Hand pose (42 landmarks × 3 values × 30 frames)
+        self.hand_encoder = nn.Sequential(
+            nn.Linear(42 * 3 * 2, 64),
+            nn.LayerNorm(64),
+            nn.GELU()
+        )
+        # Stream 3: Face (12 key points × 3 values × 30 frames)
+        self.face_encoder = nn.Sequential(
+            nn.Linear(12 * 3, 32),
+            nn.LayerNorm(32),
+            nn.GELU()
+        )
+        # Temporal transformer (shared across streams)
+        encoder_layer = nn.TransformerEncoderLayer(
+            d_model=224, nhead=8,
+            dim_feedforward=512,
+            dropout=0.1,
+            batch_first=True
+        )
+        self.temporal_transformer = nn.TransformerEncoder(encoder_layer, num_layers=6)
+        self.input_proj = nn.Linear(128 + 64 + 32, 224)
+        # Prediction heads
+        self.action_head = nn.Sequential(
+            nn.Linear(224, 256),
+            nn.GELU(),
+            nn.Dropout(0.2),
+            nn.Linear(256, num_actions)
+        )
+        self.lead_time_head = nn.Sequential(
+            nn.Linear(224, 64),
+            nn.GELU(),
+            nn.Linear(64, 1),
+            nn.Sigmoid()  # outputs 0-2 seconds
+        )
+        self.uncertainty_head = nn.Sequential(
+            nn.Linear(224, 32),
+            nn.GELU(),
+            nn.Linear(32, 1),
+            nn.Sigmoid()
+        )
+
+    def forward(self, features):
+        B, T = features['pose'].shape[0], features['pose'].shape[1]
+        pose_enc = self.pose_encoder(features['pose'])
+        hand_enc = self.hand_encoder(features['hands'])
+        face_enc = self.face_encoder(features['face'])
+        fused = torch.cat([pose_enc, hand_enc, face_enc], dim=-1)
+        fused = self.input_proj(fused)
+        temporal_out = self.temporal_transformer(fused)
+        pooled = temporal_out.mean(dim=1)
+        return {
+            'logits': self.action_head(pooled),
+            'lead_time': self.lead_time_head(pooled).squeeze(-1) * 2.0,
+            'uncertainty': self.uncertainty_head(pooled).squeeze(-1)
+        }
+
+PART 4: DETECTION CUES ENGINE
+pythonclass PreActionCueDetector:
+    """
+    Rule-based biomechanical cue detector that fires BEFORE the model,
+    feeding contextual signals into the prediction pipeline.
+    """
+    def __init__(self):
+        self.landmark_history = deque(maxlen=30)
+
+    def update(self, pose_landmarks):
+        if pose_landmarks:
+            self.landmark_history.append(pose_landmarks.landmark)
+
+    def detect_all_cues(self):
+        if len(self.landmark_history) < 5:
+            return {}
+        return {
+            'pre_walk': self._detect_pre_walk(),
+            'pre_reach': self._detect_pre_reach(),
+            'pre_grasp': self._detect_pre_grasp(),
+            'pre_sit': self._detect_pre_sit(),
+            'pre_stand': self._detect_pre_stand(),
+            'pre_fall': self._detect_pre_fall(),
+            'pre_throw': self._detect_pre_throw(),
+            'pre_handshake': self._detect_pre_handshake()
+        }
+
+    def _get_landmark(self, frame_idx, landmark_idx):
+        if abs(frame_idx) > len(self.landmark_history):
+            return None
+        return self.landmark_history[frame_idx][landmark_idx]
+
+    def _detect_pre_walk(self):
+        # Check forward center-of-mass shift
+        recent_hips = [(self.landmark_history[i][23].x + self.landmark_history[i][24].x) / 2
+                       for i in range(-min(10, len(self.landmark_history)), 0)]
+        com_shift = recent_hips[-1] - recent_hips[0] if len(recent_hips) > 1 else 0
+        hip_velocity = abs(com_shift) / len(recent_hips)
+        current = self.landmark_history[-1]
+        ankle_lift = (current[27].y + current[28].y) / 2 - (current[25].y + current[26].y) / 2
+        return {
+            'detected': hip_velocity > 0.001 or ankle_lift > 0.02,
+            'confidence': min(1.0, hip_velocity * 500 + ankle_lift * 20),
+            'lead_time_estimate': 0.35
+        }
+
+    def _detect_pre_reach(self):
+        current = self.landmark_history[-1]
+        previous = self.landmark_history[-5] if len(self.landmark_history) >= 5 else current
+        shoulder_x = (current[11].x + current[12].x) / 2
+        wrist_advance = current[16].x - previous[16].x
+        shoulder_elevation = previous[12].y - current[12].y
+        wrist_extension = current[16].y - current[14].y
+        return {
+            'detected': wrist_advance > 0.005 or shoulder_elevation > 0.003,
+            'confidence': min(1.0, (abs(wrist_advance) * 100 + shoulder_elevation * 80)),
+            'lead_time_estimate': 0.50,
+            'active_side': 'right' if current[16].x > current[15].x else 'left'
+        }
+
+    def _detect_pre_grasp(self):
+        current = self.landmark_history[-1]
+        # Wrist-to-fingertip distance as proxy for finger spread
+        wrist_tip_dist = abs(current[16].y - current[20].y)
+        wrist_angle = current[16].y - current[14].y
+        return {
+            'detected': wrist_tip_dist > 0.05,
+            'confidence': min(1.0, wrist_tip_dist * 10),
+            'lead_time_estimate': 0.25
+        }
+
+    def _detect_pre_sit(self):
+        current = self.landmark_history[-1]
+        previous = self.landmark_history[-10] if len(self.landmark_history) >= 10 else current
+        hip_descent = current[23].y - previous[23].y
+        knee_flexion = current[25].y - current[23].y
+        trunk_lean = current[11].y - current[23].y
+        return {
+            'detected': hip_descent > 0.01 and knee_flexion > 0.1,
+            'confidence': min(1.0, hip_descent * 50 + knee_flexion * 3),
+            'lead_time_estimate': 0.65
+        }
+
+    def _detect_pre_stand(self):
+        current = self.landmark_history[-1]
+        previous = self.landmark_history[-8] if len(self.landmark_history) >= 8 else current
+        forward_lean = previous[11].y - current[11].y
+        hip_rise = previous[23].y - current[23].y
+        return {
+            'detected': forward_lean > 0.005 and hip_rise > 0.003,
+            'confidence': min(1.0, (forward_lean + hip_rise) * 100),
+            'lead_time_estimate': 0.55
+        }
+
+    def _detect_pre_fall(self):
+        current = self.landmark_history[-1]
+        previous = self.landmark_history[-3] if len(self.landmark_history) >= 3 else current
+        # COM outside base of support
+        com_y_velocity = current[23].y - previous[23].y
+        ankle_spread = abs(current[27].x - current[28].x)
+        trunk_angle = abs(current[11].x - current[23].x)
+        is_falling = com_y_velocity > 0.02 and trunk_angle > 0.08
+        return {
+            'detected': is_falling,
+            'confidence': min(1.0, com_y_velocity * 30 + trunk_angle * 5),
+            'lead_time_estimate': 0.25,
+            'severity': 'HIGH' if is_falling else 'LOW'
+        }
+
+    def _detect_pre_throw(self):
+        current = self.landmark_history[-1]
+        previous = self.landmark_history[-8] if len(self.landmark_history) >= 8 else current
+        arm_wind_up = previous[16].x - current[16].x
+        trunk_rotation = abs(current[11].x - previous[11].x)
+        weight_shift = current[24].x - previous[24].x
+        return {
+            'detected': arm_wind_up > 0.02 and trunk_rotation > 0.01,
+            'confidence': min(1.0, (arm_wind_up + trunk_rotation) * 30),
+            'lead_time_estimate': 0.70
+        }
+
+    def _detect_pre_handshake(self):
+        current = self.landmark_history[-1]
+        previous = self.landmark_history[-10] if len(self.landmark_history) >= 10 else current
+        right_wrist_forward = previous[16].x - current[16].x
+        right_wrist_height = abs(current[16].y - current[12].y)
+        return {
+            'detected': right_wrist_forward > 0.01 and right_wrist_height < 0.15,
+            'confidence': min(1.0, right_wrist_forward * 50),
+            'lead_time_estimate': 1.0
+        }
+
+PART 5: FASTAPI WEBSOCKET SERVER
+pythonfrom fastapi import FastAPI, WebSocket
+from fastapi.responses import HTMLResponse
+import asyncio, json, base64, cv2
+import numpy as np
+
+app = FastAPI(title="Pre-Action Detection API", version="3.0")
+
+class ConnectionManager:
+    def __init__(self):
+        self.active: list[WebSocket] = []
+    async def connect(self, ws: WebSocket):
+        await ws.accept(); self.active.append(ws)
+    def disconnect(self, ws: WebSocket):
+        self.active.remove(ws)
+    async def broadcast(self, data: dict):
+        for ws in self.active:
+            try: await ws.send_json(data)
+            except: pass
+
+manager = ConnectionManager()
+detector = LiveCameraPreActionDetector()
+cue_detector = PreActionCueDetector()
+
+@app.websocket("/ws/predict")
+async def websocket_predict(websocket: WebSocket):
+    await manager.connect(websocket)
+    try:
+        while True:
+            ret, frame = detector.cap.read()
+            if not ret: break
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            pose_results = detector.pose.process(rgb)
+            hand_results = detector.hands.process(rgb)
+            face_results = detector.face_mesh.process(rgb)
+            detector.pose_buffer.append(detector.extract_pose_features(pose_results))
+            detector.hand_buffer.append(detector.extract_hand_features(hand_results))
+            detector.face_buffer.append(detector.extract_face_features(face_results))
+            cue_detector.update(pose_results.pose_landmarks)
+            cues = cue_detector.detect_all_cues()
+            prediction = {}
+            if len(detector.pose_buffer) == 30:
+                features = detector.build_feature_vector()
+                if features:
+                    prediction = detector.predict(features)
+            _, buffer = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 60])
+            frame_b64 = base64.b64encode(buffer).decode('utf-8')
+            await websocket.send_json({
+                "timestamp": time.time(),
+                "frame": frame_b64,
+                "prediction": prediction,
+                "cues": cues,
+                "buffer_ready": len(detector.pose_buffer) == 30
+            })
+            await asyncio.sleep(1/30)
+    except Exception as e:
+        manager.disconnect(websocket)
+
+@app.get("/model/status")
+def model_status():
+    return {
+        "status": "online",
+        "model_version": "v3.0",
+        "num_actions": 118,
+        "device": str(detector.device),
+        "buffer_fill": f"{len(detector.pose_buffer)}/30",
+        "fps_target": 30
+    }
+
+# Run with:
+# uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+
+PART 6: OUTPUT JSON SCHEMA
+json{
+  "timestamp": "ISO8601",
+  "frame_id": "integer",
+  "primary_prediction": {
+    "action": "string (snake_case action name)",
+    "action_id": "integer (1-118)",
+    "category": "string (locomotion|posture|upper_body|hand|lower_body|head|social|sports|daily|emergency)",
+    "probability": "float (0.0-1.0)",
+    "lead_time": "float (seconds before action starts)",
+    "confidence_interval": "[lower, upper]"
+  },
+  "top_5_predictions": [
+    {"action": "string", "probability": "float"}
+  ],
+  "action_sequence": {
+    "next_5_actions": ["string"],
+    "sequence_probability": "float"
+  },
+  "pre_action_cues_detected": {
+    "gaze_shift": {"detected": "bool", "target": "string", "lead_time": "float"},
+    "shoulder_rotation": {"angle": "float", "angular_velocity": "float", "lead_time": "float"},
+    "hand_opening": {"finger_spread": "float", "wrist_extension": "float", "lead_time": "float"},
+    "trunk_lean": {"angle": "float", "lead_time": "float"},
+    "hip_shift": {"displacement": "float", "lead_time": "float"},
+    "ankle_dorsiflexion": {"heel_lift": "float", "lead_time": "float"}
+  },
+  "body_analysis": {
+    "focus_region": "string",
+    "tension_level": "float (0-1)",
+    "balance_stability": "float (0-1)",
+    "movement_smoothness": "float (0-1)"
+  },
+  "uncertainty_metrics": {
+    "epistemic": "float",
+    "aleatoric": "float",
+    "total_uncertainty": "float",
+    "reliability_score": "float"
+  },
+  "metadata": {
+    "processing_time_ms": "integer",
+    "model_version": "string",
+    "inference_device": "string",
+    "frame_quality": "float",
+    "num_people_detected": "integer"
+  }
+}
+
+PART 7: QUICK START
+bash# 1. Install dependencies
+pip install mediapipe opencv-python torch torchvision fastapi uvicorn websockets
+
+# 2. Run standalone camera mode (no trained model needed for testing)
+python detector.py --camera 0 --mode demo
+
+# 3. Run API server
+uvicorn main:app --host 0.0.0.0 --port 8000
+
+# 4. Connect WebSocket client
+wscat -c ws://localhost:8000/ws/predict
+
+# 5. Train the model (requires dataset)
+python train.py --data ./dataset --epochs 200 --batch 32 --device cuda
+
+# 6. Run with trained model
+python detector.py --camera 0 --model preaction_model.pth --mode production
+
+PART 8: KEY PARAMETERS TO TUNE
+ParameterDefaultRangeEffectframe_buffer_size3015–60More frames = better temporal context, higher latencymin_detection_confidence0.70.5–0.95Lower = more detections, more noiseprediction_interval5 frames1–15Lower = more responsive, higher CPUsmoothing_window53–10Higher = more stable, slower to reactaction_switch_threshold0.60.4–0.8Minimum probability to switch predicted actionlead_time_scale2.0s0.5–3.0sMax prediction horizonmodel_complexity20–2MediaPipe accuracy vs speed tradeoff

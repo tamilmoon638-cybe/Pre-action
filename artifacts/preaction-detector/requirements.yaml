@@ -1,0 +1,11 @@
+packages:
+  "@mediapipe/tasks-vision": "For real-time pose detection and landmark tracking"
+  "framer-motion": "For futuristic UI animations, smooth data readouts, and layout transitions"
+  "recharts": "For the real-time category distribution chart"
+  "clsx": "Utility for conditionally joining classNames"
+  "tailwind-merge": "Utility for merging tailwind classes without style conflicts"
+  "lucide-react": "For UI icons"
+
+notes:
+  - Using MediaPipe Tasks Vision loaded via CDN for WASM binaries to ensure it works in browser without complex bundler setup.
+  - The heuristics engine uses simplified rule-based mapping to the 118 categories based on real-time landmark velocities.

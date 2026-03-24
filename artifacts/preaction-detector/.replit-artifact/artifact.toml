@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Pre-Action Detection System"
+version = "1.0.0"
+id = "artifacts/preaction-detector"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 21100
+
+[services.development]
+run = "pnpm --filter @workspace/preaction-detector run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/preaction-detector", "run", "build" ]
+publicDir = "artifacts/preaction-detector/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "21100"
+BASE_PATH = "/"
