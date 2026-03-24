@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&family=Orbitron:wght@400;500;700;900&family=Inter:wght@300;400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
 @import "tw-animate-css";
 @plugin "@tailwindcss/typography";
@@ -55,51 +55,51 @@
 }
 
 :root {
-  /* Dark Mode Default / Futuristic AI Surveillance Theme */
-  --background: 222 47% 7%;
-  --foreground: 180 100% 95%; /* Pale cyan text */
+  /* Professional Enterprise Theme */
+  --background: 220 20% 8%;
+  --foreground: 210 20% 92%;
   
-  --border: 217 33% 25%;
-  --input: 217 33% 20%;
-  --ring: 180 100% 50%; /* Neon Cyan */
+  --border: 220 15% 20%;
+  --input: 220 15% 20%;
+  --ring: 211 90% 55%;
 
-  --card: 222 47% 9%;
-  --card-foreground: 180 100% 90%;
-  --card-border: 217 33% 25%;
+  --card: 220 18% 11%;
+  --card-foreground: 210 20% 92%;
+  --card-border: 220 15% 20%;
 
-  --popover: 222 47% 9%;
-  --popover-foreground: 180 100% 90%;
-  --popover-border: 217 33% 25%;
+  --popover: 220 18% 11%;
+  --popover-foreground: 210 20% 92%;
+  --popover-border: 220 15% 20%;
 
-  --primary: 180 100% 40%; /* Cyan */
-  --primary-foreground: 222 47% 11%;
+  --primary: 211 90% 55%;
+  --primary-foreground: 0 0% 100%;
   
-  --secondary: 217 33% 15%;
-  --secondary-foreground: 180 100% 80%;
+  --secondary: 220 15% 15%;
+  --secondary-foreground: 210 20% 92%;
   
-  --muted: 217 33% 15%;
-  --muted-foreground: 215 20% 65%;
+  --muted: 220 15% 15%;
+  --muted-foreground: 215 15% 55%;
   
-  --accent: 280 100% 60%; /* Neon Purple accent */
+  --accent: 185 60% 45%;
   --accent-foreground: 0 0% 100%;
   
-  --destructive: 0 100% 60%; /* Neon Red */
+  --destructive: 4 85% 57%;
   --destructive-foreground: 0 0% 100%;
 
-  --success: 120 100% 40%; /* Matrix Green */
-  --success-foreground: 0 0% 0%;
+  --success: 142 65% 45%;
+  --success-foreground: 0 0% 100%;
 
-  --chart-1: 180 100% 50%; /* Cyan */
-  --chart-2: 280 100% 60%; /* Purple */
-  --chart-3: 120 100% 50%; /* Green */
-  --chart-4: 45 100% 50%;  /* Orange */
-  --chart-5: 0 100% 60%;   /* Red */
+  --chart-1: 211 90% 55%;
+  --chart-2: 185 60% 45%;
+  --chart-3: 260 50% 55%;
+  --chart-4: 35 80% 55%;
+  --chart-5: 350 70% 55%;
 
   --app-font-sans: 'Inter', sans-serif;
-  --app-font-display: 'Orbitron', sans-serif;
-  --app-font-mono: 'JetBrains Mono', monospace;
+  --app-font-display: 'Inter', sans-serif;
+  --app-font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   
-  --radius: 0.5rem;
+  --radius: 0.625rem;
 }
 
 @layer base {
@@ -109,54 +109,32 @@
 
   body {
     @apply font-sans antialiased bg-background text-foreground overflow-x-hidden;
-    background-image: 
-      radial-gradient(circle at 50% 0%, rgba(0, 255, 255, 0.05) 0%, transparent 50%),
-      linear-gradient(rgba(0,0,0,0.1) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(0,0,0,0.1) 1px, transparent 1px);
-    background-size: 100% 100%, 20px 20px, 20px 20px;
-    background-attachment: fixed;
-  }
-
-  h1, h2, h3, h4, h5, h6 {
-    font-family: var(--font-display);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
   }
 }
 
 @layer utilities {
+  .glass-panel {
+    @apply bg-card border border-border shadow-sm;
+  }
+  
+  .box-glow {
+    @apply shadow-sm;
+  }
+  
+  .box-glow-red {
+    @apply shadow-sm;
+  }
+  
   .text-glow {
-    text-shadow: 0 0 10px hsla(180, 100%, 50%, 0.5);
+    text-shadow: none;
   }
   
   .text-glow-red {
-    text-shadow: 0 0 10px hsla(0, 100%, 60%, 0.7);
-  }
-
-  .box-glow {
-    box-shadow: 0 0 15px hsla(180, 100%, 50%, 0.2), inset 0 0 10px hsla(180, 100%, 50%, 0.1);
-  }
-
-  .box-glow-red {
-    box-shadow: 0 0 15px hsla(0, 100%, 50%, 0.3), inset 0 0 10px hsla(0, 100%, 50%, 0.2);
-  }
-
-  .scanline {
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(to bottom, rgba(255,255,255,0), rgba(255,255,255,0) 50%, rgba(0,255,255,0.1) 50%, rgba(0,255,255,0.1));
-    background-size: 100% 4px;
-    pointer-events: none;
-    z-index: 10;
-    opacity: 0.4;
-  }
-
-  .glass-panel {
-    @apply bg-card/80 backdrop-blur-md border border-white/10;
+    text-shadow: none;
   }
 }
 
-/* Custom Scrollbar for a more futuristic look */
+/* Custom Scrollbar */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -166,9 +144,9 @@
   border-left: 1px solid hsl(var(--border));
 }
 ::-webkit-scrollbar-thumb {
-  background: hsl(var(--primary) / 0.3);
+  background: hsl(var(--muted-foreground) / 0.3);
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: hsl(var(--primary) / 0.5);
+  background: hsl(var(--muted-foreground) / 0.5);
 }
